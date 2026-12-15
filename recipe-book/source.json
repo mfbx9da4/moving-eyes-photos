@@ -1,0 +1,9 @@
+{
+  "repository": "mfbx9da4/david-and-gaby-recipe-book",
+  "commit": "f8498a37e8bbe67ce5a7350d7a6cfbdfb6f82fdf",
+  "release": {
+    "updatedAt": "2026-12-15T09:25:41.776Z",
+    "summary": "Moved to davidadler.pages.dev/recipe-book with offline reading and home-screen installation.",
+    "contentHash": "cc6b22719250b098562b7cd41ce57538cb38be356b9506a62f3601e683d63bf0"
+  }
+}

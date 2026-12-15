@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+ <rect width="512" height="512" fill="#185e5a"/>
+ <rect x="129" y="103" width="254" height="306" rx="24" fill="#104d49"/>
+ <path d="M154 112h200a19 19 0 0 1 19 19v260H159a24 24 0 0 1-24-24V134a22 22 0 0 1 19-22Z" fill="#216b63" stroke="#f0e568" stroke-width="8" stroke-linejoin="round"/>
+ <path d="M164 116v247M159 366h214M150 385h212" fill="none" stroke="#f0e568" stroke-width="6" stroke-linecap="round"/>
+ <path d="M314 115h28v62l-14-11-14 11Z" fill="#f0e568"/>
+ <text x="268" y="282" fill="#fffdf1" font-family="Georgia,serif" font-weight="bold" font-size="85" text-anchor="middle" letter-spacing="-4">DG</text>
+ <path d="M226 306h79" stroke="#f0e568" stroke-width="5" stroke-linecap="round"/>
+</svg>
