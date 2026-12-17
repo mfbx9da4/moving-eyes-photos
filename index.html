@@ -999,10 +999,11 @@
           this.angle = 0;
           this.spin = 0;
           this.popped = 0;
+          this.canSplit = width > 40;
         }
 
         update(dt, time) {
-          if (this.popped) return (this.popped += dt);
+          if (this.popped) return (this.popped += this.canSplit ? dt : dt / 3);
           // Buoyancy, a gentle breeze and air drag which caps the speed
           this.vy += (-this.lift - this.vy * 0.03) * dt;
           this.vx += (Math.sin(time / 900 + this.phase) * 0.03 - this.vx * 0.03) * dt;
@@ -1017,10 +1018,30 @@
           this.angle += this.spin * dt;
         }
 
+        // Bounce softly off the nearest side of an obstacle
+        bounceOff(rect, dt) {
+          const dx = this.x - (rect.left + rect.right) / 2;
+          const dy = this.y - (rect.top + rect.bottom) / 2;
+          // On narrow screens leave a balloon sized gap at the sides so they can squeeze past
+          const halfWidth = Math.min(rect.width / 2, canvas.width / 2 - this.r * 2.5);
+          const overlapX = halfWidth + this.r - Math.abs(dx);
+          const overlapY = rect.height / 2 + this.r - Math.abs(dy);
+          if (overlapX <= 0 || overlapY <= 0) return;
+          if (overlapX < overlapY) {
+            this.x += Math.sign(dx) * overlapX;
+            this.vx = (Math.sign(dx) * Math.abs(this.vx)) / 2;
+            return;
+          }
+          this.y += Math.sign(dy) * overlapY;
+          this.vy = (Math.sign(dy) * Math.abs(this.vy)) / 2;
+          // Slide towards the closest edge so balloons don't get stuck underneath
+          this.vx += Math.sign(dx) * 0.1 * dt;
+        }
+
         pop() {
           this.popped = 1;
           // Big balloons burst into two smaller ones, small ones just die
-          if (this.width > 40) {
+          if (this.canSplit) {
             for (const side of [-1, 1]) {
               balloons.push(new Balloon(this.x + (side * this.r) / 2, this.y, this.width * 0.6, this.vx, this.vy));
             }
@@ -1037,9 +1058,10 @@
         }
 
         draw() {
-          // Popped balloons swell and fade out
-          const scale = 1 + this.popped / 10;
-          ctx.globalAlpha = Math.max(0, 1 - this.popped / 6);
+          // Balloons that split swell and fade out, ones gone for good shrink away
+          const left = Math.max(0, 1 - this.popped / 6);
+          const scale = this.canSplit ? 1 + this.popped / 10 : left;
+          ctx.globalAlpha = this.canSplit ? left : 1;
           ctx.setTransform(scale, 0, 0, scale, this.x, this.y);
           ctx.rotate(this.angle);
           ctx.drawImage(balloonImage, -this.width / 2, -this.width * 0.7, this.width, this.width * 1.4);
@@ -1081,12 +1103,18 @@
         const hasPointerMoved = pointer !== lastPointer;
         const from = lastPointer || pointer;
         lastPointer = pointer;
-        const f = frame.getBoundingClientRect();
+        const photo = frame.getBoundingClientRect();
+        const links = [...document.querySelectorAll(".social-link")].map((link) => link.getBoundingClientRect());
         for (const b of balloons.slice()) {
           b.update(dt, time);
+          b.bounceOff(photo, dt);
           if (hasPointerMoved && !b.popped && distanceToSegment(b, from, pointer) < b.r) b.pop();
-          // Hitting the photo pops it, bouncing the halves back so they don't pop at once
-          if (!b.popped && b.x + b.r > f.left && b.x - b.r < f.right && b.y + b.r > f.top && b.y - b.r < f.bottom) b.pop((b.vy *= -1));
+          // Hitting a link pops it, bouncing the halves back so they don't pop at once.
+          // Ignore grazes and the links' 16px side padding so small ones fit between the words
+          const ry = b.r / 4;
+          const rx = ry - 16;
+          const isOnLink = links.some((l) => b.x + rx > l.left && b.x - rx < l.right && b.y + ry > l.top && b.y - ry < l.bottom);
+          if (!b.popped && isOnLink) b.pop((b.vy *= -1));
         }
         collideBalloons();
         balloons = balloons.filter((b) => b.popped < 6 && b.y + b.width > 0);
