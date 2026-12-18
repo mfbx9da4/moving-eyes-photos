@@ -54,7 +54,7 @@
 
     <link
       rel="preload"
-      href="/static/immutable/fonts/Virgil.woff2"
+      href="/static/immutable/fonts/Virgil-latin.woff2"
       as="font"
       type="font/woff2"
       crossorigin
@@ -123,7 +123,7 @@
 
       @font-face {
         font-family: "Virgil";
-        src: url("/static/immutable/fonts/Virgil.woff2");
+        src: url("/static/immutable/fonts/Virgil-latin.woff2") format("woff2");
         font-display: fallback;
       }
       *,
@@ -284,7 +284,7 @@
         pointer-events: none;
       "
     ></canvas>
-    <div
+    <main
       style="
         display: flex;
         flex-direction: column;
@@ -346,9 +346,11 @@
         <img
           src="/static/immutable/portraits-v1/0E9A9020.webp"
           alt="David Adler Face Eyes Follow Mouse"
-          style="pointer-events: none"
+          style="pointer-events: none; height: auto"
           id="image"
+          fetchpriority="high"
           width="500"
+          height="750"
         />
       </div>
 
@@ -391,7 +393,7 @@
           ><span id="more-link-text">More</span></a
         >
       </div>
-    </div>
+    </main>
 
     <!-- More Links Dialog -->
     <dialog
@@ -611,34 +613,26 @@
       image.addEventListener("error", useJpeg);
       if (image.complete && !image.naturalWidth) useJpeg();
 
-      // Preload all images after the first one has loaded
-      const preloadImage = (url) =>
-        new Promise((resolve, reject) => {
-          const img = new Image();
-          img.onload = () => resolve();
-          img.onerror = (e) => reject(e);
-          img.src = url;
-        });
-      let hasLoadedAllImages = false;
-      const preloadImages = async () => {
-        if (hasLoadedAllImages) return;
-        hasLoadedAllImages = true;
+      const initialPhoto = photos.find(photo => image.src.endsWith(photo.url));
 
-        await Promise.all(
-          [...photos, hoveredPhoto, clickedPhoto].map(async (photo) => {
-            try {
-              await preloadImage(photo.url);
-            } catch (e) {
-              // Ignore
-            }
-          })
+      // Start with adjacent gaze angles, including across the ±π boundary.
+      const angleDist = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+      const preloadedImages = [];
+      function preloadImages() {
+        const current = photos.find(photo => image.src.endsWith(photo.url)) || initialPhoto;
+        const nearby = photos.filter(photo => photo !== current).sort((a, b) =>
+          angleDist(a.angle, current.angle) - angleDist(b.angle, current.angle)
         );
-        await preloadImage(balloonPhotoUrl);
-      };
-      if (image.complete) {
-        preloadImages();
+        for (const [i, photo] of [...nearby, hoveredPhoto, clickedPhoto, { url: balloonPhotoUrl }].entries()) {
+          const img = new Image();
+          img.fetchPriority = i < 2 ? "high" : "low";
+          img.src = photo.url;
+          preloadedImages.push(img);
+          img.decode?.().catch(() => {});
+        }
       }
-      image.addEventListener("load", preloadImages);
+      if (image.complete && image.naturalWidth) preloadImages();
+      else image.addEventListener("load", preloadImages, { once: true });
 
       const eyesRelativePosition = { x: frameWidth / 2, y: frameWidth / 2 };
 
@@ -679,7 +673,6 @@
         const mouseAngle = Math.atan2(y - center.y, x - center.x);
 
         // Find the photo whose gaze direction is closest to the mouse angle
-        const angleDist = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
         let closestPhoto = photos.reduce((a, b) =>
           angleDist(mouseAngle, a.angle) <= angleDist(mouseAngle, b.angle) ? a : b
         );
@@ -697,11 +690,10 @@
           clearTimeout(timeoutIdHoveredFace);
         }
 
-        if (!closestPhoto) {
-          throw new Error("Missing closest photo");
-        }
+        showPhoto(closestPhoto);
+      }
 
-        // set image to closest photo
+      function showPhoto(closestPhoto) {
         image.width = scaledPhotoWidth;
         // This is a hardcoded value all the photos have this width
         const naturalWidth = 510;
@@ -725,7 +717,7 @@
           y: eyesRelativePosition.y - scaledCenter.y,
         };
 
-        image.src = closestPhoto.url;
+        if (!image.src.endsWith(closestPhoto.url)) image.src = closestPhoto.url;
         // Avoid shifting the image before it's loaded as otherwise it will shift the eyes of the old image
         image.onload = () => {
           image.style.transform = `translate(${offset.x}px, ${offset.y}px)`;
@@ -782,8 +774,7 @@
       window.addEventListener("touchmove", handleMouseMove);
       window.addEventListener("resize", handleOnResize);
 
-      // Fake a mouse move to the north west of the screen to start
-      handleMouseMove({ clientX: 0, clientY: 0 });
+      showPhoto(initialPhoto);
       // Fake a resize to start
       handleOnResize();
       // #endregion
@@ -1291,13 +1282,5 @@
       });
       // #endregion
     </script>
-
-    <!-- Cloudflare Web Analytics -->
-    <script
-      defer
-      src="https://static.cloudflareinsights.com/beacon.min.js"
-      data-cf-beacon='{"token": "faf9c306bd1c4e6983fe6b90dbdf01b1"}'
-    ></script>
-    <!-- End Cloudflare Web Analytics -->
   </body>
 </html>
