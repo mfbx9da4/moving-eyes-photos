@@ -1068,7 +1068,7 @@
           return (dx / this.rx) ** 2 + (dy / this.ry) ** 2 <= 1;
         }
 
-        bounceOff(rect, dt) {
+        bounceOff(rect, slide = 0) {
           if (!this.touches(rect)) return;
           const dx = this.x - (rect.left + rect.right) / 2;
           const dy = this.y - (rect.top + rect.bottom) / 2;
@@ -1082,7 +1082,7 @@
             this.y += Math.sign(dy) * overlapY;
             this.vy = Math.sign(dy) * Math.abs(this.vy) / 2;
             // Slide out from under the frame.
-            this.vx += side * 0.1 * dt;
+            this.vx += side * slide;
           }
         }
 
@@ -1187,11 +1187,8 @@
         for (let i = 0; i < count; i++) {
           const b = balloons[i];
           if (b.popped) continue;
-          b.bounceOff(photo, dt);
-          if (words.some(rect => b.touches(rect))) {
-            b.vy *= -0.5;
-            b.pop();
-          }
+          b.bounceOff(photo, 0.1 * dt);
+          for (const rect of words) b.bounceOff(rect);
         }
         balloons = balloons.filter((b) => {
           if (b.popped < 6 && b.y + b.width > 0) return true;
