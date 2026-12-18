@@ -269,21 +269,22 @@
       #close-dialog:focus-visible {
         transform: rotate(90deg);
       }
+      #balloons {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+        pointer-events: none;
+      }
+      #balloons img {
+        position: absolute;
+        top: 0;
+        left: 0;
+        will-change: transform;
+      }
     </style>
   </head>
   <body>
-    <canvas
-      id="canvas"
-      style="
-        position: fixed;
-        top: 0;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        margin: auto;
-        pointer-events: none;
-      "
-    ></canvas>
+    <div id="balloons" aria-hidden="true"></div>
     <main
       style="
         display: flex;
@@ -951,9 +952,8 @@
       }
 
       // #region Balloon Animation
-      const canvas = document.getElementById("canvas");
-      const ctx = canvas.getContext("2d");
-      const balloonImage = new Image();
+      const balloonLayer = document.getElementById("balloons");
+      let viewportWidth, viewportHeight;
       let balloons = [];
       let isBalloonAnimationRunning = false;
       let lastFrameTime = 0;
@@ -1026,7 +1026,7 @@
           // Smaller balloons have less lift relative to their drag so they rise slower.
           // Lift scales with the distance to travel (screen plus ~200px of launch and exit)
           // so balloons take as long to cross a tall screen as a short one
-          this.lift = (0.06 + Math.random() * 0.05) * Math.sqrt(width / 75) * ((canvas.height + 200) / 1000);
+          this.lift = (0.06 + Math.random() * 0.05) * Math.sqrt(width / 75) * ((viewportHeight + 200) / 1000);
           this.phase = Math.random() * 7;
           this.angle = 0;
           this.spin = 0;
@@ -1051,8 +1051,8 @@
           this.y += this.vy * dt;
           // Bounce softly off the sides of the screen
           if (this.x < this.rx) this.vx = Math.abs(this.vx) / 2;
-          if (this.x > canvas.width - this.rx) this.vx = -Math.abs(this.vx) / 2;
-          this.x = Math.max(this.rx, Math.min(canvas.width - this.rx, this.x));
+          if (this.x > viewportWidth - this.rx) this.vx = -Math.abs(this.vx) / 2;
+          this.x = Math.max(this.rx, Math.min(viewportWidth - this.rx, this.x));
           // Lean into sideways motion with a springy wobble
           this.spin += ((this.vx / 10 - this.angle) / 30 - this.spin / 10) * dt;
           this.angle += this.spin * dt;
@@ -1111,13 +1111,21 @@
         }
 
         draw() {
+          // Only create a layer when the face reaches the screen.
+          if (!this.element) {
+            if (this.y - this.width > viewportHeight) return;
+            this.element = new Image();
+            this.element.src = balloonPhotoUrl;
+            this.element.style.width = this.width + "px";
+            this.element.style.height = this.width * 1.4 + "px";
+            balloonLayer.appendChild(this.element);
+          }
           // Balloons that split swell and fade out, ones gone for good shrink away
           const left = Math.max(0, 1 - this.popped / 6);
           const scale = this.canSplit ? 1 + this.popped / 10 : left;
-          ctx.globalAlpha = this.canSplit ? left : 1;
-          ctx.setTransform(scale, 0, 0, scale, this.x, this.y);
-          ctx.rotate(this.angle);
-          ctx.drawImage(balloonImage, -this.width / 2, -this.width * 0.7, this.width, this.width * 1.4);
+          const style = this.element.style;
+          if (this.popped && this.canSplit) style.opacity = left;
+          style.transform = `translate3d(${this.x}px, ${this.y}px, 0) translate(-50%, -50%) rotate(${this.angle}rad) scale(${scale})`;
         }
       }
 
@@ -1161,6 +1169,8 @@
 
       function animationLoop(time) {
         // Step in 60fps frames so 120Hz screens run at the same speed, capped for background tabs
+        viewportWidth = window.innerWidth;
+        viewportHeight = window.innerHeight;
         const dt = Math.max(0, Math.min((time - lastFrameTime) / 16.7, 3));
         lastFrameTime = time;
         // The rotated frame's bounding box includes empty space around its curved border.
@@ -1183,9 +1193,11 @@
             b.pop();
           }
         }
-        balloons = balloons.filter((b) => b.popped < 6 && b.y + b.width > 0);
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        balloons = balloons.filter((b) => {
+          if (b.popped < 6 && b.y + b.width > 0) return true;
+          b.element?.remove();
+          return false;
+        });
         balloons.forEach((b) => b.draw());
         if (!balloons.length) {
           isBalloonAnimationRunning = false;
@@ -1195,17 +1207,16 @@
       }
 
       function performBalloonAnimation() {
-        balloonImage.src ||= balloonPhotoUrl;
-        canvas.width = window.innerWidth;
-        canvas.height = window.innerHeight;
+        viewportWidth = window.innerWidth;
+        viewportHeight = window.innerHeight;
         // Stop adding balloons once there are enough to fill the screen
-        const maxBalloons = (canvas.width * canvas.height) / 5000;
-        for (let i = 0; i < canvas.width / 50 && balloons.length < maxBalloons; i++) {
+        const maxBalloons = (viewportWidth * viewportHeight) / 5000;
+        for (let i = 0; i < viewportWidth / 50 && balloons.length < maxBalloons; i++) {
           const width = 50 + Math.random() * 50;
           // Release from just below the screen with a strong upward fling
-          const y = canvas.height + width * 0.7 + Math.random() * 100;
-          const fling = (-10 - Math.random() * 10) * ((canvas.height + 200) / 1000);
-          balloons.push(new Balloon(Math.random() * canvas.width, y, width, Math.random() * 12 - 6, fling));
+          const y = viewportHeight + width * 0.7 + Math.random() * 100;
+          const fling = (-10 - Math.random() * 10) * ((viewportHeight + 200) / 1000);
+          balloons.push(new Balloon(Math.random() * viewportWidth, y, width, Math.random() * 12 - 6, fling));
         }
         if (isBalloonAnimationRunning) return;
         isBalloonAnimationRunning = true;
