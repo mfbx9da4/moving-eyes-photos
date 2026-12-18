@@ -269,21 +269,22 @@
       #close-dialog:focus-visible {
         transform: rotate(90deg);
       }
-    </style>
-  </head>
-  <body>
-    <canvas
-      id="canvas"
-      style="
+      #balloons {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+        pointer-events: none;
+      }
+      #balloons img {
         position: absolute;
         top: 0;
         left: 0;
-        right: 0;
-        bottom: 0;
-        margin: auto;
-        pointer-events: none;
-      "
-    ></canvas>
+        will-change: transform;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="balloons" aria-hidden="true"></div>
     <div
       style="
         display: flex;
@@ -948,104 +949,273 @@
       }
 
       // #region Balloon Animation
+      const balloonLayer = document.getElementById("balloons");
+      let viewportWidth, viewportHeight;
+      let balloons = [];
+      let isBalloonAnimationRunning = false;
+      let lastFrameTime = 0;
+
+      let pointer;
+      let pressedBalloon = false;
+      function swipe(e) {
+        const from = pointer;
+        pointer = e;
+        if (!from || from.pointerId !== e.pointerId || !balloons.length) return;
+        const dx = e.clientX - from.clientX;
+        const dy = e.clientY - from.clientY;
+        const length = Math.hypot(dx, dy);
+        if (!length) return;
+        // Convert px/ms to a fraction of the swipe speed, capped at 16px per frame.
+        const kick = Math.min(16 / length, 6 / Math.max(4, e.timeStamp - from.timeStamp));
+        // Only hit faces that existed before this swipe.
+        for (let i = balloons.length - 1; i >= 0; i--) {
+          const b = balloons[i];
+          if (b.popped || b.swipeDelay > 0) continue;
+          // Sweep the whole segment so a fast flick can't skip a face.
+          const x = (from.clientX - b.x) / b.rx;
+          const y = (from.clientY - b.y) / b.ry;
+          const u = dx / b.rx;
+          const v = dy / b.ry;
+          const t = Math.max(0, Math.min(1, -(x * u + y * v) / (u * u + v * v)));
+          if ((x + t * u) ** 2 + (y + t * v) ** 2 > 1) continue;
+          b.vx = dx * kick;
+          b.vy = dy * kick;
+          b.pop(-dy / length, dx / length);
+        }
+      }
+      window.addEventListener("pointermove", swipe);
+      window.addEventListener("pointerout", (e) => {
+        if (!e.relatedTarget) pointer = null;
+      });
+      window.addEventListener("pointercancel", () => (pointer = null));
+      window.addEventListener("pointerdown", (e) => {
+        pointer = e;
+        const hit = balloons.findLast(b => !b.popped &&
+          ((e.clientX - b.x) / b.rx) ** 2 + ((e.clientY - b.y) / b.ry) ** 2 <= 1);
+        pressedBalloon = !!hit;
+        if (hit) hit.pop();
+      });
+      window.addEventListener("click", (e) => {
+        if (!pressedBalloon || !e.detail) return;
+        pressedBalloon = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }, true);
+
+      // Keep touch swipes working if the browser takes over scrolling.
+      window.addEventListener("touchmove", (e) => {
+        if (!pointer || pointer.pointerId === undefined) {
+          const { clientX, clientY } = e.touches[0];
+          swipe({ clientX, clientY, timeStamp: e.timeStamp });
+        }
+      });
+
+      // x and y are the center, velocities are px per 60fps frame with y pointing down
       class Balloon {
-        constructor(options) {
-          this.canvas = options.canvas;
-          this.ctx = options.ctx;
-          this.image = options.image;
-          this.width = options.width;
-          this.height = options.height;
-          this.x = options.x;
-          this.y = options.y;
-          this.vx = options.vx;
-          this.vy = options.vy;
-          this.ax = options.ax;
-          this.ay = options.ay;
-          this.friction = options.friction;
-          this.sway = Math.random() * 1.5;
+        constructor(x, y, width, vx, vy) {
+          this.x = x;
+          this.y = y;
+          this.width = width;
+          this.rx = width / 2;
+          this.ry = width * 0.7;
+          this.vx = vx;
+          this.vy = vy;
+          // Smaller balloons have less lift relative to their drag so they rise slower.
+          // Lift scales with the distance to travel (screen plus ~200px of launch and exit)
+          // so balloons take as long to cross a tall screen as a short one
+          this.lift = (0.06 + Math.random() * 0.05) * Math.sqrt(width / 75) * ((viewportHeight + 200) / 1000);
+          this.phase = Math.random() * 7;
+          this.angle = 0;
+          this.spin = 0;
+          this.popped = 0;
+          this.swipeDelay = 0;
+          this.canSplit = width > 40;
+        }
+
+        update(dt, time) {
+          if (this.popped) {
+            // Carry the hit through the fade or shrink without further collisions.
+            this.x += this.vx * dt;
+            this.y += this.vy * dt;
+            this.popped += this.canSplit ? dt : dt / 3;
+            return;
+          }
+          this.swipeDelay -= dt;
+          // Buoyancy, a gentle breeze and air drag which caps the speed
+          this.vy += (-this.lift - this.vy * 0.03) * dt;
+          this.vx += (Math.sin(time / 900 + this.phase) * 0.03 - this.vx * 0.03) * dt;
+          this.x += this.vx * dt;
+          this.y += this.vy * dt;
+          // Bounce softly off the sides of the screen
+          if (this.x < this.rx) this.vx = Math.abs(this.vx) / 2;
+          if (this.x > viewportWidth - this.rx) this.vx = -Math.abs(this.vx) / 2;
+          this.x = Math.max(this.rx, Math.min(viewportWidth - this.rx, this.x));
+          // Lean into sideways motion with a springy wobble
+          this.spin += ((this.vx / 10 - this.angle) / 30 - this.spin / 10) * dt;
+          this.angle += this.spin * dt;
+          // Extents of the tilted oval drawn at width × 1.4 width.
+          const tilt = 0.24 * Math.sin(this.angle) ** 2;
+          this.rx = this.width * Math.sqrt(0.25 + tilt);
+          this.ry = this.width * Math.sqrt(0.49 - tilt);
+        }
+
+        touches(rect) {
+          const dx = Math.max(0, rect.left - this.x, this.x - rect.right);
+          const dy = Math.max(0, rect.top - this.y, this.y - rect.bottom);
+          return (dx / this.rx) ** 2 + (dy / this.ry) ** 2 <= 1;
+        }
+
+        bounceOff(rect, slide = 0) {
+          if (!this.touches(rect)) return;
+          const dx = this.x - (rect.left + rect.right) / 2;
+          const dy = this.y - (rect.top + rect.bottom) / 2;
+          const overlapX = rect.width / 2 + this.rx - Math.abs(dx);
+          const overlapY = rect.height / 2 + this.ry - Math.abs(dy);
+          const side = dx < 0 ? -1 : 1;
+          if (overlapX < overlapY) {
+            this.x += side * overlapX;
+            this.vx = side * Math.abs(this.vx) / 2;
+          } else {
+            this.y += Math.sign(dy) * overlapY;
+            this.vy = Math.sign(dy) * Math.abs(this.vy) / 2;
+            // Slide out from under the frame.
+            this.vx += side * slide;
+          }
+        }
+
+        // Split across the swipe so both halves carry its momentum.
+        pop(nx = 1, ny = 0) {
+          this.popped = 1;
+          // Big balloons burst into two smaller ones, small ones just die
+          if (this.canSplit) {
+            const width = this.width * 0.6;
+            for (const side of [-1, 1]) {
+              const offset = side * width * (0.5 + 0.2 * ny ** 2);
+              const child = new Balloon(this.x + nx * offset, this.y + ny * offset, width, this.vx, this.vy);
+              child.swipeDelay = 7; // Let the halves escape the same stroke for ~120ms.
+              balloons.push(child);
+            }
+          }
+          // The blast knocks nearby balloons away
+          const blastRadius = this.width * 2;
+          for (const b of balloons) {
+            const d = distance(b, this);
+            if (b.popped || !d || d > blastRadius) continue;
+            const push = (6 * (1 - d / blastRadius)) / d;
+            b.vx += (b.x - this.x) * push;
+            b.vy += (b.y - this.y) * push;
+          }
         }
 
         draw() {
-          this._update();
-          this.ctx.drawImage(
-            this.image,
-            this.x,
-            this.y,
-            this.width,
-            this.height
-          );
-        }
-
-        _update() {
-          this.vx += this.ax;
-          this.vy += this.ay;
-          this.vx *= this.friction;
-          this.vy *= this.friction;
-          this.x += this.vx;
-          // Apparently rounding improves performance as it prevents anti-aliasing computation
-          this.y -= Math.round(this.vy);
-          this.x += Math.round(Math.sin(Date.now() * 0.001) * this.sway);
+          // Only create a layer when the face reaches the screen.
+          if (!this.element) {
+            if (this.y - this.width > viewportHeight) return;
+            this.element = new Image();
+            this.element.src = balloonPhotoUrl;
+            this.element.style.width = this.width + "px";
+            this.element.style.height = this.width * 1.4 + "px";
+            balloonLayer.appendChild(this.element);
+          }
+          // Balloons that split swell and fade out, ones gone for good shrink away
+          const left = Math.max(0, 1 - this.popped / 6);
+          const scale = this.canSplit ? 1 + this.popped / 10 : left;
+          const style = this.element.style;
+          if (this.popped && this.canSplit) style.opacity = left;
+          style.transform = `translate3d(${this.x}px, ${this.y}px, 0) translate(-50%, -50%) rotate(${this.angle}rad) scale(${scale})`;
         }
       }
 
-      let isBalloonAnimationRunning = false;
-      let balloons = [];
-      // Optimization for drawing more efficiently
-      const offScreenCanvas = document.createElement("canvas");
-      function performBalloonAnimation() {
-        const image = new Image();
-        image.src = balloonPhotoUrl;
-        const naturalWidth = 250;
-        const naturalHeight = 350;
-        const imageRatio = naturalHeight / naturalWidth;
-        const canvas = document.getElementById("canvas");
-        const ctx = canvas.getContext("2d");
-        canvas.width = window.innerWidth;
-        canvas.height = window.innerHeight;
-        offScreenCanvas.width = canvas.width;
-        offScreenCanvas.height = canvas.height;
-        const offScreenCtx = offScreenCanvas.getContext("2d");
-        const numberOfBalloons = Math.round(window.innerWidth / 50);
-        for (let i = 0; i < numberOfBalloons; i++) {
-          // Optimization: integers are more performant
-          const width = Math.round(Math.random() * 50 + 50);
-          const height = Math.round(width * imageRatio);
-          balloons.push(
-            new Balloon({
-              canvas: offScreenCanvas,
-              ctx: offScreenCtx,
-              image,
-              width,
-              height,
-              x: Math.random() * window.innerWidth - width / 2,
-              y: window.innerHeight,
-              vx: Math.random() * 12 - 6,
-              vy: 1 + Math.random() * 10,
-              ax: 0,
-              ay: 0.15 + Math.random() * 0.14,
-              friction: 0.98,
-            })
-          );
-        }
-        const animationLoop = () => {
-          offScreenCtx.clearRect(0, 0, canvas.width, canvas.height);
-          const isAboveScreen = (x) => x.y + x.height < 0;
-          balloons = balloons.filter((x) => !isAboveScreen(x));
-          balloons.forEach((x) => x.draw());
-          // Optimization: Faster to redraw everything on an offscreen canvas
-          // and then redraw once on the actual canvas
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(offScreenCanvas, 0, 0);
-          if (balloons.length) {
-            requestAnimationFrame(animationLoop);
-          } else {
-            isBalloonAnimationRunning = false;
+      // Balloons bump off each other, bigger ones push smaller ones around more
+      function collideBalloons() {
+        for (let i = 0; i < balloons.length; i++) {
+          for (let j = i + 1; j < balloons.length; j++) {
+            const a = balloons[i];
+            const b = balloons[j];
+            if (a.popped || b.popped) continue;
+            const dx = (b.x - a.x) / (a.rx + b.rx);
+            const dy = (b.y - a.y) / (a.ry + b.ry);
+            const gap = dx * dx + dy * dy;
+            if (gap >= 1) continue;
+            // If centers coincide, separate horizontally.
+            const d = distance(a, b);
+            const nx = d ? (b.x - a.x) / d : 1;
+            const ny = d ? (b.y - a.y) / d : 0;
+            const shove = d ? d / Math.sqrt(gap) - d : a.rx + b.rx;
+            // How much of the bump a takes, mass grows with volume
+            const share = b.width ** 3 / (a.width ** 3 + b.width ** 3);
+            const approach = Math.min(0, (b.vx - a.vx) * nx + (b.vy - a.vy) * ny) * 1.5;
+            a.x -= nx * shove * share;
+            a.y -= ny * shove * share;
+            a.vx += nx * approach * share;
+            a.vy += ny * approach * share;
+            b.x += nx * shove * (1 - share);
+            b.y += ny * shove * (1 - share);
+            b.vx -= nx * approach * (1 - share);
+            b.vy -= ny * approach * (1 - share);
           }
-        };
-        if (!isBalloonAnimationRunning) {
-          isBalloonAnimationRunning = true;
-          animationLoop();
         }
+      }
+
+      // Measure text lines without link padding or empty space on wrapped headings.
+      const textRanges = Array.from(document.querySelectorAll("h1, .social-link"), element => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return range;
+      });
+
+      function animationLoop(time) {
+        // Step in 60fps frames so 120Hz screens run at the same speed, capped for background tabs
+        viewportWidth = window.innerWidth;
+        viewportHeight = window.innerHeight;
+        const dt = Math.max(0, Math.min((time - lastFrameTime) / 16.7, 3));
+        lastFrameTime = time;
+        // The rotated frame's bounding box includes empty space around its curved border.
+        const bounds = frame.getBoundingClientRect();
+        const width = frame.offsetWidth;
+        const height = frame.offsetHeight;
+        const left = bounds.left + (bounds.width - width) / 2;
+        const top = bounds.top + (bounds.height - height) / 2;
+        const photo = { left, top, width, height, right: left + width, bottom: top + height };
+        const words = textRanges.flatMap(range => Array.from(range.getClientRects()));
+        const count = balloons.length;
+        for (let i = 0; i < count; i++) balloons[i].update(dt, time);
+        collideBalloons();
+        for (let i = 0; i < count; i++) {
+          const b = balloons[i];
+          if (b.popped) continue;
+          b.bounceOff(photo, 0.1 * dt);
+          for (const rect of words) b.bounceOff(rect);
+        }
+        balloons = balloons.filter((b) => {
+          if (b.popped < 6 && b.y + b.width > 0) return true;
+          b.element?.remove();
+          return false;
+        });
+        balloons.forEach((b) => b.draw());
+        if (!balloons.length) {
+          isBalloonAnimationRunning = false;
+          return;
+        }
+        requestAnimationFrame(animationLoop);
+      }
+
+      function performBalloonAnimation() {
+        viewportWidth = window.innerWidth;
+        viewportHeight = window.innerHeight;
+        // Stop adding balloons once there are enough to fill the screen
+        const maxBalloons = (viewportWidth * viewportHeight) / 5000;
+        for (let i = 0; i < viewportWidth / 50 && balloons.length < maxBalloons; i++) {
+          const width = 50 + Math.random() * 50;
+          // Release from just below the screen with a strong upward fling
+          const y = viewportHeight + width * 0.7 + Math.random() * 100;
+          const fling = (-10 - Math.random() * 10) * ((viewportHeight + 200) / 1000);
+          balloons.push(new Balloon(Math.random() * viewportWidth, y, width, Math.random() * 12 - 6, fling));
+        }
+        if (isBalloonAnimationRunning) return;
+        isBalloonAnimationRunning = true;
+        lastFrameTime = performance.now();
+        requestAnimationFrame(animationLoop);
       }
       // #endregion
 
