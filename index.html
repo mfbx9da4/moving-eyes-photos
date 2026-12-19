@@ -169,7 +169,7 @@
         text-decoration: none;
         border: 4px solid var(--label);
         border-top: none;
-        font-size: 24px;
+        font-size: clamp(14px, min(6vw, 6dvh), 24px);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -270,6 +270,28 @@
         #links {
           align-self: start;
           font-size: clamp(16px, 3vw, 22px);
+        }
+      }
+
+      @media (max-width: 300px), (max-height: 230px) {
+        main {
+          gap: 2dvh;
+          padding: 2dvh 2vw;
+        }
+        #links .social-link {
+          padding: 2px 1vw;
+        }
+        #portrait {
+          width: min(78vw, 48dvh);
+        }
+      }
+
+      @media (max-width: 220px) and (max-height: 220px) {
+        main {
+          display: flex;
+        }
+        #portrait {
+          width: 36dvh;
         }
       }
 
@@ -450,7 +472,7 @@
           grid-template-rows: auto 1fr;
           min-height: 100%;
           width: 100%;
-          padding: 40px;
+          padding: min(40px, 4vw, 4dvh);
           box-sizing: border-box;
         "
       >
@@ -465,7 +487,7 @@
           <h2
             id="dialog-title"
             style="
-              font-size: 48px;
+              font-size: clamp(24px, 8dvh, 48px);
               margin: 0;
             "
           >
@@ -484,13 +506,13 @@
               border-style: solid;
               border-radius: 999px;
               border-color: var(--label);
-              width: 3rem;
-              height: 3rem;
+              width: min(3rem, 24dvh);
+              height: min(3rem, 24dvh);
               display: grid;
               place-items: center;
               cursor: pointer;
               transition: transform 180ms ease;
-              font-size: 48px;
+              font-size: clamp(24px, 8dvh, 48px);
               line-height: 1;
             "
           >
@@ -502,7 +524,7 @@
         <div
           style="
             display: grid;
-            grid-template-rows: repeat(4, minmax(100px, 1fr));
+            grid-template-rows: repeat(4, 1fr);
             width: 100%;
             max-width: 800px;
             margin: 0 auto;
