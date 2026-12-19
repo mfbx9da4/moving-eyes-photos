@@ -1062,14 +1062,27 @@
           this.ry = this.width * Math.sqrt(0.49 - tilt);
         }
 
-        touches(rect) {
-          const dx = Math.max(0, rect.left - this.x, this.x - rect.right);
-          const dy = Math.max(0, rect.top - this.y, this.y - rect.bottom);
-          return (dx / this.rx) ** 2 + (dy / this.ry) ** 2 <= 1;
-        }
-
         bounceOff(rect, slide = 0) {
-          if (!this.touches(rect)) return;
+          const cx = this.x - Math.max(rect.left, Math.min(rect.right, this.x));
+          const cy = this.y - Math.max(rect.top, Math.min(rect.bottom, this.y));
+          const gap = (cx / this.rx) ** 2 + (cy / this.ry) ** 2;
+          if (gap >= 1) return;
+
+          // At a corner, snapping to a full edge can send the balloon back
+          // and forth between adjacent links. Move just to the oval's boundary.
+          if (cx && cy) {
+            const correction = 1 / Math.sqrt(gap) - 1;
+            this.x += cx * correction;
+            this.y += cy * correction;
+            // Reflect only the incoming velocity along the ellipse normal.
+            const nx = cx / this.rx ** 2;
+            const ny = cy / this.ry ** 2;
+            const approach = Math.min(0, this.vx * nx + this.vy * ny);
+            const impulse = -1.5 * approach / (nx * nx + ny * ny);
+            this.vx += impulse * nx;
+            this.vy += impulse * ny;
+            return;
+          }
           const dx = this.x - (rect.left + rect.right) / 2;
           const dy = this.y - (rect.top + rect.bottom) / 2;
           const overlapX = rect.width / 2 + this.rx - Math.abs(dx);
