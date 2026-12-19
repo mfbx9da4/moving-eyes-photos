@@ -217,6 +217,62 @@
         background: var(--backgroundSecondary);
       }
 
+      main {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 100dvh;
+        padding: 4dvh 4vw;
+        gap: min(4dvh, 40px);
+      }
+      h1 {
+        text-align: center;
+        margin: 0;
+        font-size: clamp(24px, min(14vw, 6dvh), 72px);
+        line-height: 1.2;
+      }
+      @media (width < 700px), (max-height: 520px) {
+        h1 span {
+          display: none;
+        }
+      }
+      #portrait {
+        width: min(86vw, 58dvh, 680px);
+        aspect-ratio: 10 / 11;
+      }
+      #links {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        font-size: clamp(16px, min(5vw, 3.5dvh), 32px);
+      }
+      #links .social-link {
+        margin: 0;
+        padding: 6px min(2vw, 16px);
+      }
+      @media (max-height: 520px) and (orientation: landscape) {
+        main {
+          display: grid;
+          grid-template-columns: auto minmax(0, 1fr);
+          grid-template-rows: 1fr 1fr;
+          max-width: 1000px;
+          margin: auto;
+        }
+        #portrait {
+          grid-area: 1 / 1 / 3 / 2;
+          width: min(39vw, 74dvh);
+        }
+        h1 {
+          align-self: end;
+          font-size: clamp(22px, 5vw, 42px);
+        }
+        #links {
+          align-self: start;
+          font-size: clamp(16px, 3vw, 22px);
+        }
+      }
+
       @media (max-height: 789px) {
         #copyright {
           display: none;
@@ -285,22 +341,11 @@
   </head>
   <body>
     <div id="balloons" aria-hidden="true"></div>
-    <main
-      style="
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        width: 100vw;
-        /* This removes horizontal scroll caused on Windows by scrollbars as yet not tested https://stackoverflow.com/a/23367686/1376627 */
-        max-width: 100%;
-        min-height: 80vh;
-      "
-    >
-      <h1 style="text-align: center; font-size: 48px; line-height: 61px">
-        David Alberto Adler
+    <main>
+      <h1>
+        David <span>Alberto </span>Adler
       </h1>
-      <div
+      <div id="portrait"
         style="
           overflow: hidden;
           position: relative;
@@ -355,21 +400,7 @@
         />
       </div>
 
-      <!-- Links -->
-      <div
-        style="
-          display: flex;
-          margin-top: 20px;
-          font-size: 24px;
-          width: 100%;
-          max-width: 1000px;
-          justify-content: space-between;
-          padding: 20px;
-          flex-wrap: wrap;
-          justify-content: center;
-        "
-        id="links"
-      >
+      <div id="links">
         <!-- CV -->
         <a class="social-link" href="/cv.pdf" target="_blank">CV</a>
         <!-- GitHub -->
@@ -529,10 +560,6 @@
       if ("scrollRestoration" in history) {
         history.scrollRestoration = "manual";
       }
-      const h1 = document.querySelector("h1");
-      if (!h1) throw new Error("Missing h1");
-      // Shorten the name for mobile
-      if (window.innerWidth < 700) h1.innerText = "David Adler";
       const callButton = document.getElementById("call");
       if (!callButton) throw new Error("Missing call button");
       const shareRecording = document.getElementById("share_recording");
@@ -583,11 +610,6 @@
       };
       let balloonPhotoUrl = "/static/immutable/portraits-v1/IMG_7981.webp";
 
-      // The width of the frame of the photo
-      const frameWidth = Math.min(460, window.innerWidth - 100);
-      // The width of the photo inside the frame must be bigger as it will need to be offset to align eyes
-      const scaledPhotoWidth = frameWidth + 40;
-      const frameHeight = frameWidth * 1.1;
       const image = document.getElementById("image");
       if (!image) {
         throw new Error("Missing image");
@@ -598,9 +620,6 @@
       if (!frame) {
         throw new Error("Missing frame");
       }
-
-      frame.style.width = `${frameWidth}px`;
-      frame.style.height = `${frameHeight}px`;
 
       // Switch the entire sequence together if WebP decoding fails.
       function useJpeg() {
@@ -635,7 +654,9 @@
       if (image.complete && image.naturalWidth) preloadImages();
       else image.addEventListener("load", preloadImages, { once: true });
 
-      const eyesRelativePosition = { x: frameWidth / 2, y: frameWidth / 2 };
+      let eyesRelativePosition;
+      let currentPhoto = initialPhoto;
+      let scaledPhotoWidth;
 
       let eyesAbsolutePosition = null;
       function getEyesAbsolutePosition() {
@@ -695,6 +716,7 @@
       }
 
       function showPhoto(closestPhoto) {
+        currentPhoto = closestPhoto;
         image.width = scaledPhotoWidth;
         // This is a hardcoded value all the photos have this width
         const naturalWidth = 510;
@@ -729,32 +751,13 @@
       }
 
       function handleOnResize() {
-        // Clear the cached eyes absolute center
+        const width = frame.clientWidth;
         eyesAbsolutePosition = null;
-
-        // If the last href and the h1 are all in the viewport then we can block scrolling
-        // to make for a better experience on mobile
-        const lastHref = document.querySelector("a:last-of-type");
-        if (!lastHref || !h1) {
-          console.warn("Missing last href or h1");
-        }
-        const lastHrefRect = lastHref.getBoundingClientRect();
-        const h1Rect = h1.getBoundingClientRect();
-        const lastHrefInViewport =
-          lastHrefRect.top >= 0 &&
-          lastHrefRect.left >= 0 &&
-          lastHrefRect.bottom <= window.innerHeight &&
-          lastHrefRect.right <= window.innerWidth;
-        const h1InViewport =
-          h1Rect.top >= 0 &&
-          h1Rect.left >= 0 &&
-          h1Rect.bottom <= window.innerHeight &&
-          h1Rect.right <= window.innerWidth;
-        if (lastHrefInViewport && h1InViewport) {
-          document.body.style.overflow = "hidden";
-        } else {
-          document.body.style.overflow = "auto";
-        }
+        eyesRelativePosition = { x: width / 2, y: width / 2 };
+        // Keep the same crop and room for eye alignment at every scale.
+        scaledPhotoWidth = Math.round(width * 500 / 451);
+        callButton.parentElement.style.marginTop = frame.clientHeight / 28 + "px";
+        showPhoto(currentPhoto);
       }
 
       /** @param {MouseEvent} e */
@@ -763,7 +766,7 @@
         const x = e.clientX;
         const y = e.clientY;
         if (isInCentralPortionOfFace(x, y)) {
-          image.src = clickedPhoto.url;
+          showPhoto(clickedPhoto);
           performBalloonAnimation();
           toggleCallButton();
         }
@@ -775,8 +778,7 @@
       window.addEventListener("touchmove", handleMouseMove);
       window.addEventListener("resize", handleOnResize);
 
-      showPhoto(initialPhoto);
-      // Fake a resize to start
+      new ResizeObserver(handleOnResize).observe(frame);
       handleOnResize();
       // #endregion
 
@@ -787,7 +789,6 @@
       function toggleCallButton() {
         if (!isCallButtonShown) {
           isCallButtonShown = true;
-          callButton.parentElement.style.marginTop = frameHeight / 28 + "px";
           callButton.style.transform = "scale(1)";
           callButton.style.pointerEvents = "";
           callButton.onclick = () => {
