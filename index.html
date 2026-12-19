@@ -261,6 +261,8 @@
       }
 
       /* Dialog styles */
+      #dialog-title { transform-origin: top left; }
+
       #more-dialog::backdrop {
         background: transparent;
       }
@@ -1233,56 +1235,90 @@
       const moreLinkText = document.getElementById("more-link-text");
       if (!moreLinkText) throw new Error("Missing more link text");
 
-      const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches || false;
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      let dialogFrame;
+      let elapsed = 0;
 
-      function openDialog() {
-        if (!document.startViewTransition || prefersReducedMotion) {
-          moreDialog.showModal();
-          return;
+      function animateDialog(opening) {
+        cancelAnimationFrame(dialogFrame);
+        if (opening) moreDialog.showModal();
+        const links = [...moreDialog.querySelectorAll(".grid-link")];
+        const duration = 350;
+        const clamp = value => Math.max(0, Math.min(1, value));
+
+        // Measure the resting title even when reversing midway through opening.
+        dialogTitle.style.transform = "";
+        const button = moreLink.getBoundingClientRect();
+        const label = moreLinkText.getBoundingClientRect();
+        const panel = moreDialog.getBoundingClientRect();
+        const title = dialogTitle.getBoundingClientRect();
+        const startScale = label.width / title.width;
+        let previous = performance.now();
+
+        function draw(now) {
+          elapsed = reducedMotion.matches ? (opening ? duration : 0) :
+            duration * clamp((elapsed + (now - previous) * (opening ? 1 : -1.5)) / duration);
+          previous = now;
+
+          // Keep the opaque reveal and the lettering on the same frame.
+          const t = clamp((elapsed - 40) / 280);
+          const remaining = (1 - t) ** 4 * (1 + 4 * t);
+          const press = Math.sin(Math.PI * clamp(elapsed / 80));
+          const edges = [
+            button.top - panel.top, panel.right - button.right,
+            panel.bottom - button.bottom, button.left - panel.left,
+          ].map(distance => (distance * remaining + press) + "px");
+          moreDialog.style.clipPath = `inset(${edges.join(" ")} round ${12 * remaining}px)`;
+
+          const scale = 1 + (startScale - 1) * remaining - press * startScale * 0.05;
+          const x = (label.left - title.left) * remaining;
+          const y = (label.top - title.top + (label.height - title.height * startScale) / 2) * remaining;
+          const arc = 48 * remaining * (1 - remaining);
+          dialogTitle.style.transform = `translate(${x}px, ${y + arc}px) scale(${scale})`;
+
+          links.forEach((link, index) => {
+            const fade = clamp((elapsed - 215 - index * 12) / 99);
+            link.style.opacity = fade;
+            link.style.translate = `0 ${8 * (1 - fade) ** 2}px`;
+          });
+          const closeFade = clamp((elapsed - 240) / 110);
+          closeDialogBtn.style.opacity = closeFade;
+          closeDialogBtn.style.scale = 0.85 + 0.15 * closeFade;
+
+          if (elapsed !== (opening ? duration : 0)) {
+            dialogFrame = requestAnimationFrame(draw);
+            return;
+          }
+          if (!opening) moreDialog.close();
+          moreDialog.style.clipPath = "";
+          dialogTitle.style.transform = "";
+          links.forEach(link => {
+            link.style.opacity = "";
+            link.style.translate = "";
+          });
+          closeDialogBtn.style.opacity = "";
+          closeDialogBtn.style.scale = "";
         }
-
-        moreLink.style.viewTransitionName = "more-box";
-        moreLinkText.style.viewTransitionName = "more-text";
-
-        document.startViewTransition(() => {
-          moreLink.style.viewTransitionName = "";
-          moreLinkText.style.viewTransitionName = "";
-          moreDialog.style.viewTransitionName = "more-box";
-          dialogTitle.style.viewTransitionName = "more-text";
-          moreDialog.showModal();
-        });
+        draw(previous);
       }
 
-      function closeDialog() {
-        if (!document.startViewTransition || prefersReducedMotion) {
-          moreDialog.close();
-          return;
-        }
-
-        moreDialog.style.viewTransitionName = "more-box";
-        dialogTitle.style.viewTransitionName = "more-text";
-
-        document.startViewTransition(() => {
-          moreDialog.style.viewTransitionName = "";
-          dialogTitle.style.viewTransitionName = "";
-          moreLink.style.viewTransitionName = "more-box";
-          moreLinkText.style.viewTransitionName = "more-text";
-          moreDialog.close();
-        });
-      }
+      moreDialog.addEventListener("cancel", (event) => {
+        event.preventDefault();
+        animateDialog(false);
+      });
 
       moreLink.addEventListener("click", (e) => {
         e.preventDefault();
-        openDialog();
+        animateDialog(true);
       });
 
       closeDialogBtn.addEventListener("click", () => {
-        closeDialog();
+        animateDialog(false);
       });
 
       moreDialog.addEventListener("click", (e) => {
         if (e.target === moreDialog) {
-          closeDialog();
+          animateDialog(false);
         }
       });
       // #endregion
